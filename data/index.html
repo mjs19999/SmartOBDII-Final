@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart OBD-II Dashboard</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', sans-serif;
+    background: #0f1117;
+    color: #e0e0e0;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  header {
+    text-align: center;
+    padding: 16px 0 24px;
+  }
+  header h1 { font-size: 1.4rem; color: #58a6ff; letter-spacing: 0.05em; }
+  #status-bar {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  .badge {
+    padding: 4px 14px;
+    border-radius: 20px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: #21262d;
+    color: #8b949e;
+    border: 1px solid #30363d;
+  }
+  .badge.connected { background: #0d3b1f; color: #3fb950; border-color: #238636; }
+  .badge.alert     { background: #3b1a1a; color: #f85149; border-color: #6e2020; }
+  .badge.warning   { background: #3b2e0a; color: #e3b341; border-color: #9e6a03; }
+
+  .gauge-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px;
+    max-width: 720px;
+    margin: 0 auto 24px;
+  }
+  .gauge-card {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 12px;
+    padding: 20px 16px;
+    text-align: center;
+    transition: border-color 0.3s;
+  }
+  .gauge-card.fault { border-color: #f85149; background: #1c0f0f; }
+  .gauge-card.warn  { border-color: #e3b341; background: #1c180c; }
+  .gauge-label {
+    font-size: 0.72rem;
+    color: #8b949e;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 8px;
+  }
+  .gauge-value {
+    font-size: 2.4rem;
+    font-weight: 700;
+    line-height: 1;
+    color: #f0f6fc;
+  }
+  .gauge-unit {
+    font-size: 0.78rem;
+    color: #8b949e;
+    margin-top: 4px;
+  }
+
+  .arc-wrap {
+    position: relative;
+    width: 100px;
+    height: 60px;
+    margin: 0 auto 8px;
+    overflow: hidden;
+  }
+  .arc-wrap::before {
+    content: '';
+    position: absolute;
+    width: 100px; height: 100px;
+    border-radius: 50%;
+    background: conic-gradient(
+      var(--arc-color, #58a6ff) 0deg var(--arc-deg, 0deg),
+      #21262d var(--arc-deg, 0deg) 180deg,
+      transparent 180deg 360deg
+    );
+    top: 0; left: 0;
+  }
+  .arc-wrap::after {
+    content: '';
+    position: absolute;
+    width: 70px; height: 70px;
+    background: #161b22;
+    border-radius: 50%;
+    top: 15px; left: 15px;
+  }
+
+  #fault-panel {
+    max-width: 720px;
+    margin: 0 auto;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 12px;
+    padding: 16px;
+  }
+  #fault-panel h2 { font-size: 0.9rem; color: #8b949e; margin-bottom: 12px; }
+  #fault-list { list-style: none; min-height: 24px; }
+  #fault-list li {
+    display: inline-block;
+    margin: 4px 6px 4px 0;
+    padding: 3px 12px;
+    border-radius: 16px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: #3b1a1a;
+    color: #f85149;
+    border: 1px solid #6e2020;
+  }
+  #fault-list li.warn {
+    background: #3b2e0a; color: #e3b341; border-color: #9e6a03;
+  }
+  #fault-list .no-fault {
+    color: #3fb950;
+    font-size: 0.82rem;
+    background: none;
+    border: none;
+    padding: 0;
+  }
+
+  #log-panel {
+    max-width: 720px;
+    margin: 16px auto 0;
+    background: #0d1117;
+    border: 1px solid #21262d;
+    border-radius: 8px;
+    padding: 12px;
+    font-family: monospace;
+    font-size: 0.72rem;
+    color: #8b949e;
+    max-height: 120px;
+    overflow-y: auto;
+  }
+
+  .record-controls {
+    max-width: 720px;
+    margin: 16px auto 0;
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .control-btn {
+    appearance: none;
+    border: 1px solid #30363d;
+    background: #161b22;
+    color: #e6edf3;
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease, color 0.2s ease;
+    box-shadow: 0 0 0 0 transparent;
+  }
+
+  .control-btn:hover {
+    background: #1f2630;
+    border-color: #58a6ff;
+    color: #f0f6fc;
+    transform: translateY(-1px);
+  }
+
+  .control-btn:active {
+    transform: translateY(0);
+    background: #21262d;
+  }
+
+  .control-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+    border-color: #30363d;
+    background: #161b22;
+    color: #8b949e;
+  }
+
+  .control-btn.record {
+    border-color: #9e6a03;
+    color: #e3b341;
+    background: #1c180c;
+  }
+
+  .control-btn.record:hover {
+    background: #2a2110;
+    border-color: #e3b341;
+    color: #ffd166;
+  }
+
+  .control-btn.stop {
+    border-color: #6e2020;
+    color: #f85149;
+    background: #1c0f0f;
+  }
+
+  .control-btn.stop:hover {
+    background: #2a1313;
+    border-color: #f85149;
+    color: #ff7b72;
+  }
+
+  .control-btn.download {
+    border-color: #238636;
+    color: #3fb950;
+    background: #0d1f14;
+  }
+
+  .control-btn.download:hover {
+    background: #10261a;
+    border-color: #3fb950;
+    color: #56d364;
+  }
+
+  #record-status {
+    max-width: 720px;
+    margin: 10px auto 0;
+    text-align: center;
+    font-size: 0.76rem;
+    color: #8b949e;
+  }
+
+  footer {
+    text-align: center;
+    margin-top: 24px;
+    font-size: 0.7rem;
+    color: #484f58;
+  }
+  @media (max-width: 400px) {
+    .gauge-value { font-size: 1.8rem; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>⚙️ Smart OBD-II Dashboard</h1>
+</header>
+
+<div id="status-bar">
+  <span class="badge" id="state-badge">STATE: —</span>
+  <span class="badge" id="ws-badge">WebSocket: Connecting…</span>
+  <span class="badge" id="time-badge">—</span>
+</div>
+
+<div class="gauge-grid">
+  <div class="gauge-card" id="card-rpm">
+    <div class="gauge-label">Engine RPM</div>
+    <div class="arc-wrap" id="arc-rpm"></div>
+    <div class="gauge-value" id="val-rpm">—</div>
+    <div class="gauge-unit">RPM</div>
+  </div>
+
+  <div class="gauge-card" id="card-speed">
+    <div class="gauge-label">Vehicle Speed</div>
+    <div class="arc-wrap" id="arc-speed"></div>
+    <div class="gauge-value" id="val-speed">—</div>
+    <div class="gauge-unit">km/h</div>
+  </div>
+
+  <div class="gauge-card" id="card-coolant">
+    <div class="gauge-label">Coolant Temp</div>
+    <div class="arc-wrap" id="arc-coolant"></div>
+    <div class="gauge-value" id="val-coolant">—</div>
+    <div class="gauge-unit">°C</div>
+  </div>
+
+  <div class="gauge-card" id="card-throttle">
+    <div class="gauge-label">Throttle</div>
+    <div class="arc-wrap" id="arc-throttle"></div>
+    <div class="gauge-value" id="val-throttle">—</div>
+    <div class="gauge-unit">%</div>
+  </div>
+</div>
+
+<div id="fault-panel">
+  <h2>🔍 Active Fault Rules</h2>
+  <ul id="fault-list"><li class="no-fault">No faults detected</li></ul>
+</div>
+
+<div id="log-panel"></div>
+
+<div class="record-controls">
+  <button id="startBtn" class="control-btn record">● Start Recording</button>
+  <button id="stopBtn" class="control-btn stop" disabled>■ Stop Recording</button>
+  <button id="downloadBtn" class="control-btn download" disabled>⬇ Download CSV</button>
+</div>
+<div id="record-status">Recorder idle</div>
+
+<footer>SWE555 · Mojtaba Almadan · ESP32-S3 OBD-II Monitor</footer>
+
+<script>
+function setArc(id, pct, color) {
+  const el = document.getElementById(id);
+  const deg = Math.min(Math.max(pct, 0), 1) * 180;
+  el.style.setProperty('--arc-deg', deg + 'deg');
+  el.style.setProperty('--arc-color', color);
+}
+
+const logBox = document.getElementById('log-panel');
+function log(msg) {
+  const t = new Date().toLocaleTimeString();
+  logBox.innerHTML += `<div>[${t}] ${msg}</div>`;
+  logBox.scrollTop = logBox.scrollHeight;
+}
+
+let recording = false;
+let recordedRows = [];
+
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const downloadBtn = document.getElementById('downloadBtn');
+const recordStatus = document.getElementById('record-status');
+
+function addRecordedRow(d) {
+  if (!recording) return;
+
+  recordedRows.push({
+    timestamp: new Date().toISOString(),
+    rpm: d.rpm ?? '',
+    speed: d.speed ?? '',
+    coolant: d.coolant ?? '',
+    throttle: d.throttle ?? '',
+    state: d.state ?? '',
+    faults: (d.faults ?? []).join('|')
+  });
+
+  recordStatus.textContent = `Recording... ${recordedRows.length} sample(s) captured`;
+}
+
+function rowsToCSV(rows) {
+  if (!rows.length) return '';
+  const headers = Object.keys(rows[0]);
+  const lines = [headers.join(',')];
+
+  rows.forEach(row => {
+    const line = headers.map(h => {
+      const value = row[h] ?? '';
+      return `"${String(value).replace(/"/g, '""')}"`;
+    }).join(',');
+    lines.push(line);
+  });
+
+  return lines.join('\n');
+}
+
+startBtn.onclick = () => {
+  recordedRows = [];
+  recording = true;
+  startBtn.disabled = true;
+  stopBtn.disabled = false;
+  downloadBtn.disabled = true;
+  recordStatus.textContent = 'Recording started';
+  log('Recording started');
+};
+
+stopBtn.onclick = () => {
+  recording = false;
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+  downloadBtn.disabled = recordedRows.length === 0;
+  recordStatus.textContent = `Recording stopped — ${recordedRows.length} sample(s) ready`;
+  log(`Recording stopped with ${recordedRows.length} samples`);
+};
+
+downloadBtn.onclick = () => {
+  const csv = rowsToCSV(recordedRows);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const ts = new Date().toISOString().replace(/[:.]/g, '-');
+
+  a.href = url;
+  a.download = `log-${ts}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  log('CSV downloaded');
+};
+
+const wsBadge = document.getElementById('ws-badge');
+const stateBadge = document.getElementById('state-badge');
+const timeBadge = document.getElementById('time-badge');
+
+function connectWS() {
+  const ws = new WebSocket(`ws://${location.hostname}/ws`);
+
+  ws.onopen = () => {
+    wsBadge.textContent = 'WebSocket: ✓ Live';
+    wsBadge.className = 'badge connected';
+    log('WebSocket connected');
+  };
+
+  ws.onclose = () => {
+    wsBadge.textContent = 'WebSocket: ✗ Reconnecting…';
+    wsBadge.className = 'badge alert';
+    log('WebSocket disconnected — retrying in 3s');
+    setTimeout(connectWS, 3000);
+  };
+
+  ws.onerror = (e) => {
+    log('WebSocket error: ' + e.type);
+  };
+
+  ws.onmessage = (evt) => {
+    let d;
+    try { d = JSON.parse(evt.data); } catch(e) { return; }
+
+    addRecordedRow(d);
+
+    const rpm = d.rpm ?? 0;
+    const speed = d.speed ?? 0;
+    const coolant = d.coolant ?? 0;
+    const throttle = d.throttle ?? 0;
+
+    document.getElementById('val-rpm').textContent = rpm;
+    document.getElementById('val-speed').textContent = speed;
+    document.getElementById('val-coolant').textContent = Number(coolant).toFixed(1);
+    document.getElementById('val-throttle').textContent = throttle;
+
+    const rpmPct = rpm / 7000;
+    const spdPct = speed / 220;
+    const cPct = Math.max(0, (coolant - 50)) / 120;
+    const tPct = throttle / 100;
+
+    const arcColor = (p) => p > 0.8 ? '#f85149' : p > 0.6 ? '#e3b341' : '#3fb950';
+    setArc('arc-rpm', rpmPct, arcColor(rpmPct));
+    setArc('arc-speed', spdPct, arcColor(spdPct));
+    setArc('arc-coolant', cPct, arcColor(cPct));
+    setArc('arc-throttle', tPct, arcColor(tPct));
+
+    const state = d.state ?? '—';
+    stateBadge.textContent = 'STATE: ' + state;
+    stateBadge.className = 'badge' +
+      (state === 'MONITORING' ? ' connected' :
+       state === 'ALERT' ? ' alert' :
+       state === 'ERROR_RECOVERY' ? ' warning' : '');
+
+    const faultList = document.getElementById('fault-list');
+    const faults = d.faults ?? [];
+    if (!faults.length) {
+      faultList.innerHTML = '<li class="no-fault">✓ No faults detected</li>';
+      ['card-rpm','card-speed','card-coolant','card-throttle'].forEach(id => {
+        document.getElementById(id).classList.remove('fault','warn');
+      });
+    } else {
+      ['card-rpm','card-speed','card-coolant','card-throttle'].forEach(id => {
+        document.getElementById(id).className = 'gauge-card';
+      });
+
+      faultList.innerHTML = faults.map(f => {
+        const isCrit = f.includes('CRITICAL') || f.includes('REDLINE');
+        return `<li class="${isCrit ? '' : 'warn'}">${f.replace(/_/g,' ')}</li>`;
+      }).join('');
+
+      const cardMap = {
+        'CRITICAL_OVERHEAT': 'card-coolant', 'OVERHEAT_WARNING': 'card-coolant',
+        'REDLINE_RPM': 'card-rpm', 'HIGH_RPM_SUSTAINED': 'card-rpm',
+        'OVERSPEED': 'card-speed', 'AGGRESSIVE_ACCEL': 'card-throttle'
+      };
+      faults.forEach(f => {
+        const c = cardMap[f];
+        if (c) {
+          const isCrit = f.includes('CRITICAL') || f.includes('REDLINE');
+          document.getElementById(c).className = 'gauge-card ' + (isCrit ? 'fault' : 'warn');
+        }
+      });
+      log('Fault(s): ' + faults.join(', '));
+    }
+
+    timeBadge.textContent = new Date().toLocaleTimeString();
+  };
+}
+
+connectWS();
+</script>
+</body>
+</html>
